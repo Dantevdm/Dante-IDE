@@ -153,8 +153,8 @@ extension Diagram {
 
     /// The project's Infra or System view as a diagram, read straight from its files (for when
     /// the Map hasn't been built in this window). Nil when the project has nothing to show.
-    public static func fromProject(_ root: URL, system: Bool, title: String) -> Diagram? {
-        let files = FileIndex.scan(root)
+    public static func fromProject(_ root: URL, system: Bool, title: String, excluding excluded: Set<String> = []) -> Diagram? {
+        let files = MapFolders.filter(FileIndex.scan(root), excluding: excluded)
         let read: @Sendable (String) -> String? = { path in
             let url = root.appending(path: path)
             guard ((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) < 2_000_000 else { return nil }

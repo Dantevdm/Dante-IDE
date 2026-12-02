@@ -42,6 +42,9 @@ struct MapView: View {
     @State private var layout = RepoLayout(projects: [], groups: [])
     /// The group shown, by folder; empty for everything. Remembered per project on this Mac.
     @State private var scope = ""
+    /// Folders left out of the Map (an old V1 beside V2), per project on this Mac.
+    @State private var excluded: Set<String> = []
+    @State private var folders: [MapFolders.Folder] = []
 
     private var level: String { trail.last?.id ?? "" }
     private var shown: SystemMap? { trail.last.flatMap { insides[$0.id] } ?? system }
@@ -80,6 +83,9 @@ struct MapView: View {
                     .labelsHidden()
                     .fixedSize()
                     .help(layout.groups.map { "\($0.name): \($0.summary)" }.joined(separator: "\n"))
+                }
+                if folders.count > 1 || !excluded.isEmpty {
+                    FolderFilterMenu(folders: folders, excluded: excluded) { choose(excluded: $0) }
                 }
                 if sources.count > 1 {
                     Picker("Source", selection: $source) {
@@ -237,8 +243,20 @@ struct MapView: View {
 
     static func scopeKey(_ root: URL) -> String { "map.scope." + root.path }
 
-    /// The files the Map reads: the chosen group's, or all of them.
-    private var scopedFiles: [String] { RepoLayout.files(workspace.files, in: scope) }
+    /// Leaves folders out of the Map, or brings them back.
+    private func choose(excluded folders: Set<String>) {
+        guard folders != excluded else { return }
+        excluded = folders
+        MapFolders.save(folders, root: workspace.url)
+        selected = nil
+        trail = []
+        insides = [:]
+        session.mapCache = nil
+        Task { await load() }
+    }
+
+    /// The files the Map reads: the chosen group's, or all of them, without excluded folders.
+    private var scopedFiles: [String] { RepoLayout.files(MapFolders.filter(workspace.files, excluding: excluded), in: scope) }
 
     /// Opens a part: builds its inside once (off the main thread), then zooms into it.
     private func open(_ part: SystemMap.Part) {
@@ -337,11 +355,13 @@ struct MapView: View {
     private func load() async {
         // Coming back to the Map shows what was built for this revision instead of building
         // it again, which takes seconds on a big repo.
-        let files = workspace.files
-        layout = await Task.detached(priority: .userInitiated) { RepoLayout.detect(files: files) }.value
+        let all = workspace.files
+        excluded = MapFolders.load(root: workspace.url)
+        let files = MapFolders.filter(all, excluding: excluded)
+        (folders, layout) = await Task.detached(priority: .userInitiated) { (MapFolders.tree(all), RepoLayout.detect(files: files)) }.value
         let saved = UserDefaults.standard.string(forKey: Self.scopeKey(workspace.url)) ?? ""
         scope = layout.groups.contains { $0.path == saved } ? saved : ""
-        if let cache = session.mapCache, cache.revision == workspace.revision, cache.scope == scope {
+        if let cache = session.mapCache, cache.revision == workspace.revision, cache.scope == scope, cache.excluded == excluded {
             (modules, services, system, coverage, notes) = (cache.modules, cache.services, cache.system, cache.coverage, cache.notes)
             (insides, openable, infra) = (cache.insides, cache.openable, cache.infra)
             trail = trail.filter { insides[$0.id] != nil }
@@ -391,7 +411,7 @@ struct MapView: View {
         if !sources.contains(source) { source = sources.first ?? .modules }
         notes = try? String(contentsOf: root.appending(path: ".dante/architecture.md"), encoding: .utf8)
         if let selected, graph?.node(selected) == nil, shown?.part(selected) == nil { self.selected = nil }
-        session.mapCache = MapCache(revision: revision, scope: scope, modules: modules, services: services, system: system, coverage: coverage, notes: notes,
+        session.mapCache = MapCache(revision: revision, scope: scope, excluded: excluded, modules: modules, services: services, system: system, coverage: coverage, notes: notes,
                                     insides: insides, openable: openable, infra: infra)
         loaded = true
     }
@@ -402,6 +422,8 @@ struct MapCache {
     var revision: Int
     /// The group of projects it shows; empty for everything.
     var scope = ""
+    /// The folders it leaves out.
+    var excluded: Set<String> = []
     var modules: ArchitectureGraph?
     var services: ArchitectureGraph?
     var system: SystemMap?
@@ -697,6 +719,49 @@ private struct DriftCard: View {
                     .buttonStyle(DanteButtonStyle())
                 }
             }
+        }
+    }
+}
+
+/// The Map's folder picker: a tick per top-level folder (and, in a submenu, per folder inside
+/// one), so an old copy of the system or a samples folder stays off the Map.
+private struct FolderFilterMenu: View {
+    let folders: [MapFolders.Folder]
+    let excluded: Set<String>
+    let choose: (Set<String>) -> Void
+
+    var body: some View {
+        Menu {
+            Text("Show on the Map")
+            ForEach(folders) { folder in
+                if folder.children.count > 1 {
+                    Menu(MapFolders.isExcluded(folder.path, in: excluded) ? folder.name + " (hidden)" : folder.name) {
+                        toggle(folder, title: "All of \(folder.name)")
+                        Divider()
+                        ForEach(folder.children) { child in
+                            toggle(child, title: child.name).disabled(excluded.contains(folder.path))
+                        }
+                    }
+                } else {
+                    toggle(folder, title: folder.name)
+                }
+            }
+            Divider()
+            Button("Show Everything") { choose([]) }.disabled(excluded.isEmpty)
+        } label: {
+            Label(excluded.isEmpty ? "All folders" : "\(excluded.count) hidden", systemImage: excluded.isEmpty ? "folder" : "folder.badge.minus")
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help(excluded.isEmpty
+              ? "Choose which folders the Map reads, to leave out an old version or samples"
+              : "Left out: " + excluded.sorted().joined(separator: ", ") + ". Home and new diagrams leave them out too.")
+    }
+
+    private func toggle(_ folder: MapFolders.Folder, title: String) -> some View {
+        Toggle(isOn: Binding(get: { !MapFolders.isExcluded(folder.path, in: excluded) },
+                             set: { choose(MapFolders.setting(folder.path, included: $0, in: excluded)) })) {
+            Text("\(title)  \(folder.files) files")
         }
     }
 }

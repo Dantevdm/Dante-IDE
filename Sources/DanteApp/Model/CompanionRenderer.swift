@@ -68,7 +68,8 @@ enum CompanionRenderer {
             } else {
                 let system = request.path == CompanionPage.Special.system
                 let name = root.lastPathComponent
-                diagram = await Task.detached { Diagram.fromProject(root, system: system, title: name) }.value
+                let excluded = MapFolders.load(root: root)
+                diagram = await Task.detached { Diagram.fromProject(root, system: system, title: name, excluding: excluded) }.value
             }
             guard let diagram else { return failed(page, request.path.hasPrefix("dante:") ? "Nothing to draw yet." : "Couldn’t read the diagram.") }
             let theme = (request.dark ? ThemeID.dark : ThemeID.light).theme

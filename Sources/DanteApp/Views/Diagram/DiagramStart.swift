@@ -28,8 +28,9 @@ extension Session {
         if let cached { return createDiagram(cached, describing: description) }
         guard let root = workspace?.url else { return }
         let system = start == .system
+        let excluded = MapFolders.load(root: root)
         Task {
-            let found = await Task.detached { Diagram.fromProject(root, system: system, title: title) }.value
+            let found = await Task.detached { Diagram.fromProject(root, system: system, title: title, excluding: excluded) }.value
             if let found { createDiagram(found, describing: description) } else {
                 errorMessage = system ? "Dante found no system map in this project's code." : "Dante found no pipelines or infrastructure templates in this project."
             }

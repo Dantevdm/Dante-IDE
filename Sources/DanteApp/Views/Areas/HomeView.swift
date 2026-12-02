@@ -157,12 +157,13 @@ struct HomeView: View {
 
     /// The Map's build when it's for this revision, else one of our own.
     private func loadSketch() async {
-        if let cache = session.mapCache, cache.revision == workspace.revision, cache.scope.isEmpty, let system = cache.system {
+        let excluded = MapFolders.load(root: workspace.url)
+        if let cache = session.mapCache, cache.revision == workspace.revision, cache.scope.isEmpty, cache.excluded == excluded, let system = cache.system {
             sketch = system.isUseful ? HomePulse.sketch(system) : nil
             return
         }
         // Built as the Map builds it, so a part clicked here is the same part there.
-        let root = workspace.url, files = workspace.files
+        let root = workspace.url, files = MapFolders.filter(workspace.files, excluding: excluded)
         let compose = ComposeFile.load(projectRoot: root)
         let read = MapView.reader(root: root)
         let modules = await MapView.modules(root: root, files: files)
