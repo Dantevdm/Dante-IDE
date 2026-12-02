@@ -119,6 +119,8 @@ extension Session {
     /// Writes the file now, after the whitespace tidying chosen in Settings. Auto-save skips
     /// the tidying, so it never removes a space just typed.
     func save(_ document: EditorDocument, tidy: Bool = true) {
+        // An API view's last keystrokes go into the text before it's written.
+        apiWorkbenches[document.url]?.commitNow()
         if tidy {
             let tidied = Preferences.shared.tidied(document.text, language: document.language)
             if tidied != document.text { document.text = tidied }

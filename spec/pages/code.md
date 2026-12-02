@@ -16,6 +16,8 @@ Code is the editor: the file explorer, search, problems and the debugger beside 
 - The sidebar's tabs: Explorer (the project's files with git status marks), Search (text or regex, and Meaning), Changes (staged and unstaged files, branch, commit box), Problems (language server diagnostics by file) and Debug.
 - The editor: tabs, a split pane, syntax highlighting, line numbers with breakpoints, the blame of the caret's line in the status bar.
 - Files that aren't text open in a viewer: PDFs, images, Word, media.
+- A Postman collection opens as API requests (spec code.api), with Raw JSON a click away.
+- The agent's panel shows a long conversation's last six turns; Show earlier messages above them adds six more at a time, and a new conversation starts from the last six again.
 - The terminal below, with tabs, shown and hidden by Terminal at the left of the status bar (⌃` as before); the agent's panel on the right. The status bar no longer shows the branch: it's in the title bar.
 
 ## Actions
@@ -41,8 +43,10 @@ Code is the editor: the file explorer, search, problems and the debugger beside 
 - Remote projects work on a local mirror kept in sync over ssh; commands run on the host.
 - Unsaved edits are used by search and blame, so lines don't shift.
 - Auto-save writes on focus change without tidying whitespace; Save tidies and can format.
+- The agent's streamed text reaches the panel in batches of about 70 ms, so a long reply doesn't redraw the panel for every word. Turns older than the last eight keep what their folded rows show (names, paths, a diff's first 60 lines, the start of long reports) and give up the rest; the agent keeps its own full context. Undo is kept for the last fifteen turns.
 
 ## Acceptance
 - Typing never waits on highlighting or the language server.
 - Every edit the agent makes can be undone with its turn.
 - Right-click a tab other than the open one › Split Right: the open file stays on the left and the tab's file opens on the right with focus; a PDF tab split right shows the PDF beside the code.
+- A conversation hundreds of turns long scrolls and streams as smoothly as a short one.

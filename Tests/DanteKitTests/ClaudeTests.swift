@@ -148,6 +148,9 @@ struct ClaudeSessionTranscriptTests {
         session.handle(.blockStarted(isText: true))
         session.handle(.textDelta("Hel"))
         session.handle(.textDelta("lo"))
+        // Tokens wait for the next batch, so the transcript isn't redrawn for each one.
+        #expect(session.items.map(\.content) == [.assistant("")])
+        session.flushStreamedText()
         #expect(session.items.map(\.content) == [.assistant("Hello")])
         session.handle(.assistant(messageID: "m1", blocks: [.text("Hello!")]))
         #expect(session.items.map(\.content) == [.assistant("Hello!")])

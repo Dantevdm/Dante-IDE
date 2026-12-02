@@ -39,15 +39,30 @@ enum HighlightedCode {
         return attributed
     }
 
-    private static func color(for kind: TokenKind, in theme: Theme) -> Color {
+    /// The same colouring for AppKit text views, in `font`.
+    static func nsAttributed(_ text: String, language: Language, theme: Theme, font: NSFont) -> NSAttributedString {
+        let result = NSMutableAttributedString(string: text, attributes: [.font: font, .foregroundColor: theme.syntax.plain.nsColor])
+        guard language != .plain else { return result }
+        let length = result.length
+        for token in Highlighters.make(for: language).tokens(in: text) {
+            let range = NSIntersectionRange(token.range, NSRange(location: 0, length: length))
+            guard range.length > 0 else { continue }
+            result.addAttribute(.foregroundColor, value: rgba(for: token.kind, in: theme).nsColor, range: range)
+        }
+        return result
+    }
+
+    private static func color(for kind: TokenKind, in theme: Theme) -> Color { rgba(for: kind, in: theme).color }
+
+    private static func rgba(for kind: TokenKind, in theme: Theme) -> RGBA {
         let palette = theme.syntax
         return switch kind {
-        case .keyword: palette.keyword.color
-        case .string: palette.string.color
-        case .comment: palette.comment.color
-        case .number: palette.number.color
-        case .type: palette.type.color
-        case .function: palette.function.color
+        case .keyword: palette.keyword
+        case .string: palette.string
+        case .comment: palette.comment
+        case .number: palette.number
+        case .type: palette.type
+        case .function: palette.function
         }
     }
 

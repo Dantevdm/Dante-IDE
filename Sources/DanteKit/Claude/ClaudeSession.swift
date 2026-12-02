@@ -387,6 +387,11 @@ public final class ClaudeSession {
     private var index: [String: Int] = [:]
     private var streamingMessageID = ""
     private var streamingTextItemID: String?
+    /// Streamed text not yet in `items`: tokens arrive tens of times a second, and every
+    /// change to `items` redraws the transcript, so they're added in batches.
+    private var pendingText = ""
+    private var textFlushScheduled = false
+    static let textBatch: Duration = .milliseconds(70)
     private var streamedTextBlocks: [String: Int] = [:]
     private var finishedTextBlocks: [String: Int] = [:]
 
@@ -800,6 +805,7 @@ public final class ClaudeSession {
         stop()
         items = []
         index = [:]
+        pendingText = ""
         queued = []
         checkpoints = [:]
         currentTurn = nil
@@ -1259,6 +1265,12 @@ public final class ClaudeSession {
 
     func handle(_ event: ClaudeEvent) {
         let event = remote.map { Self.mirrorPaths(event, $0) } ?? event
+        if case .textDelta(let text) = event {
+            bufferText(text)
+            return
+        }
+        // Everything else sees the text that came before it.
+        flushStreamedText()
         switch event {
         case .started(let sessionID, let model):
             self.model = model
@@ -1279,10 +1291,8 @@ public final class ClaudeSession {
             streamingTextItemID = id
             upsert(TranscriptItem(id: id, content: .assistant("")))
 
-        case .textDelta(let text):
-            guard let id = streamingTextItemID, let position = index[id],
-                  case .assistant(let current) = items[position].content else { return }
-            items[position].content = .assistant(current + text)
+        case .textDelta:
+            break // buffered above
 
         case .assistant(let messageID, let blocks, let usage):
             if let usage, usage.context > 0 {
@@ -1420,6 +1430,7 @@ public final class ClaudeSession {
             lastTurn = TurnCost(context: turnUsage.input, output: turnUsage.output.values.reduce(0, +), replies: turnUsage.output.count)
             onTurnFinished(turnUsage.output.values.reduce(0, +))
             turnUsage = (0, [:], "")
+            trimTranscript()
             if result.isError, Vitality.isLimitMessage(result.text) {
                 limitReachedAt = Date()
                 limitEngine = startedEngine
@@ -1538,6 +1549,35 @@ public final class ClaudeSession {
     }
 
     // MARK: Transcript
+
+    private func bufferText(_ text: String) {
+        pendingText += text
+        guard !textFlushScheduled else { return }
+        textFlushScheduled = true
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.textBatch)
+            self?.flushStreamedText()
+        }
+    }
+
+    /// Adds the buffered text to the reply being streamed.
+    func flushStreamedText() {
+        textFlushScheduled = false
+        guard !pendingText.isEmpty else { return }
+        let text = pendingText
+        pendingText = ""
+        guard let id = streamingTextItemID, let position = index[id],
+              case .assistant(let current) = items[position].content else { return }
+        items[position].content = .assistant(current + text)
+    }
+
+    /// Slims turns older than the last few, and drops undo for turns long past.
+    private func trimTranscript() {
+        if let slimmed = TranscriptTrim.slimmed(items) { items = slimmed }
+        if checkpoints.count > TranscriptTrim.undoableTurns {
+            checkpoints = TranscriptTrim.recentCheckpoints(checkpoints, items: items)
+        }
+    }
 
     private func append(_ item: TranscriptItem) {
         index[item.id] = items.count

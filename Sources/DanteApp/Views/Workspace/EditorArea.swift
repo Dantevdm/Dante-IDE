@@ -75,6 +75,14 @@ struct EditorArea: View {
             if !document.kind.opensAsText {
                 FileViewer(session: session, document: document)
                     .id(document.id)
+            } else if PostmanCollection.isCollection(path: document.url.path, text: document.text) {
+                if session.rawDocuments.contains(document.url) {
+                    RawCollectionBar(session: session, document: document)
+                    textEditor(document, focused: focused, side: side)
+                } else {
+                    APIWorkbench(session: session, document: document, model: session.apiWorkbench(for: document.url))
+                        .id(document.id)
+                }
             } else {
                 textEditor(document, focused: focused, side: side)
             }

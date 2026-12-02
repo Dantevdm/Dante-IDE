@@ -155,6 +155,17 @@ final class Session {
     private var watcher: DirectoryWatcher?
     /// Open files that changed on disk while they had unsaved edits.
     var conflicts: Set<URL> = []
+    /// Postman collections shown as their JSON rather than in the API view.
+    var rawDocuments: Set<URL> = []
+    /// Each open collection's API view: drafts, answers and typed values, kept while the window is.
+    private(set) var apiWorkbenches: [URL: APIWorkbenchModel] = [:]
+
+    func apiWorkbench(for url: URL) -> APIWorkbenchModel {
+        if let model = apiWorkbenches[url] { return model }
+        let model = APIWorkbenchModel(url: url)
+        apiWorkbenches[url] = model
+        return model
+    }
 
     var area: Area = .code {
         didSet { lastPage[area.place.id] = area }

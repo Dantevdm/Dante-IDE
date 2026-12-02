@@ -297,6 +297,11 @@ private struct Transcript: View {
     @Environment(\.theme) private var theme
     let session: Session
     let claude: ClaudeSession
+    /// How many of your messages, and what followed each, are drawn. A long conversation
+    /// drawn whole made every streamed word cost as much as the whole transcript.
+    @State private var shownTurns = Transcript.turnsShown
+
+    static let turnsShown = 6
 
     var body: some View {
         if claude.items.isEmpty {
@@ -307,12 +312,18 @@ private struct Transcript: View {
                 // Not lazy: a lazy stack re-estimates row heights as text streams in, which
                 // makes the conversation jump up and down.
                 VStack(alignment: .leading, spacing: 14) {
-                    ForEach(Self.segments(claude.items)) { segment in
+                    let window = Self.window(claude.items, turns: shownTurns)
+                    if window.hiddenTurns > 0 {
+                        EarlierButton(turns: window.hiddenTurns) { shownTurns += Self.turnsShown }
+                    }
+                    let working = claude.state == .working
+                    ForEach(Self.segments(window.items)) { segment in
                         switch segment {
                         case .item(let item):
-                            TranscriptRow(item: item, claude: claude)
+                            TranscriptRow(item: item, claude: claude, checkpoint: claude.checkpoints[item.id], isWorking: working)
+                                .equatable()
                         case .tools(let items):
-                            ToolGroup(items: items, claude: claude)
+                            ToolGroup(items: items, claude: claude).equatable()
                         }
                     }
                     if claude.state == .working, claude.pendingApprovals.isEmpty {
@@ -331,7 +342,39 @@ private struct Transcript: View {
             }
             .defaultScrollAnchor(.bottom)
             .defaultScrollAnchor(.bottom, for: .sizeChanges)
+            // A new conversation starts with only its latest turns drawn again.
+            .onChange(of: claude.items.first?.id) { shownTurns = Self.turnsShown }
         }
+    }
+
+    /// The items of the last `turns` turns, and how many turns are left out before them.
+    static func window(_ items: [TranscriptItem], turns: Int) -> (items: ArraySlice<TranscriptItem>, hiddenTurns: Int) {
+        let starts = TranscriptTrim.turnStarts(items)
+        guard starts.count > turns, let first = items.firstIndex(where: { $0.id == starts[starts.count - turns] }) else {
+            return (items[...], 0)
+        }
+        return (items[first...], starts.count - turns)
+    }
+}
+
+/// "Show 12 earlier messages" above the turns drawn.
+private struct EarlierButton: View {
+    @Environment(\.theme) private var theme
+    let turns: Int
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label("Show earlier messages (\(turns) more)", systemImage: "arrow.up")
+                .font(.dante(size: 11.5, weight: .medium))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(theme.card.color))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(theme.line.color))
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(theme.text2.color)
+        .help("Only the latest messages are drawn, which keeps a long conversation quick. The agent still has all of it.")
     }
 }
 
@@ -366,7 +409,7 @@ extension Transcript {
          "mcp__dante__ask_grok", "mcp__dante__decide", "mcp__dante__team"].contains(tool.name)
     }
 
-    static func segments(_ items: [TranscriptItem]) -> [Segment] {
+    static func segments<Items: Collection<TranscriptItem>>(_ items: Items) -> [Segment] {
         var segments: [Segment] = []
         var run: [TranscriptItem] = []
         func flush() {
@@ -403,11 +446,13 @@ extension Transcript {
 
 /// Routine steps folded into one line: "Read 4 files, ran 2 commands", or what's happening
 /// now while the last one runs. Click to list them.
-private struct ToolGroup: View {
+private struct ToolGroup: View, Equatable {
     @Environment(\.theme) private var theme
     let items: [TranscriptItem]
     let claude: ClaudeSession
     @State private var expanded = false
+
+    nonisolated static func == (a: Self, b: Self) -> Bool { a.items == b.items && a.claude === b.claude }
 
     private var tools: [ToolActivity] { items.compactMap { if case .tool(let tool) = $0.content { tool } else { nil } } }
 
@@ -598,15 +643,23 @@ private struct ThinkingDots: View {
     }
 }
 
-private struct TranscriptRow: View {
+private struct TranscriptRow: View, Equatable {
     @Environment(\.theme) private var theme
     let item: TranscriptItem
     let claude: ClaudeSession
+    /// Passed in rather than read from `claude`, so a row is only redrawn when its own
+    /// item, checkpoint or the working state changes.
+    let checkpoint: TurnCheckpoint?
+    let isWorking: Bool
+
+    nonisolated static func == (a: Self, b: Self) -> Bool {
+        a.item == b.item && a.checkpoint == b.checkpoint && a.isWorking == b.isWorking && a.claude === b.claude
+    }
 
     /// Under a message whose turn changed files: undo all of them at once.
     @ViewBuilder
     private var undoControl: some View {
-        if let checkpoint = claude.checkpoints[item.id], !checkpoint.files.isEmpty {
+        if let checkpoint, !checkpoint.files.isEmpty {
             let count = checkpoint.files.count
             if checkpoint.undone {
                 Label("Changes undone", systemImage: "arrow.uturn.backward")
@@ -619,8 +672,8 @@ private struct TranscriptRow: View {
                         .font(.dante(size: 11, weight: .medium))
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(claude.state == .working ? theme.text3.color : theme.accent.color)
-                .disabled(claude.state == .working)
+                .foregroundStyle(isWorking ? theme.text3.color : theme.accent.color)
+                .disabled(isWorking)
                 .help(checkpoint.files.map { ProposedChange.relativePath(of: URL(filePath: $0), in: claude.root) }.joined(separator: "\n")
                       + (checkpoint.ranCommands ? "\nCommands Claude ran aren’t undone." : ""))
             }
@@ -658,7 +711,7 @@ private struct TranscriptRow: View {
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(theme.raised.color))
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(theme.line.color))
                 .overlay(alignment: .bottomTrailing) { undoControl.offset(y: 22) }
-                .padding(.bottom, claude.checkpoints[item.id]?.files.isEmpty == false ? 22 : 0)
+                .padding(.bottom, checkpoint?.files.isEmpty == false ? 22 : 0)
         case .assistant(let text):
             if !text.isEmpty { MarkdownText(text: text) }
         case .tool(let tool):

@@ -3,13 +3,15 @@ import SwiftUI
 
 /// Renders Claude's replies: paragraphs with inline markdown, headings, lists and fenced
 /// code blocks. Enough for chat; full CommonMark can come later.
-struct MarkdownText: View {
+struct MarkdownText: View, Equatable {
     @Environment(\.theme) private var theme
     let text: String
 
+    nonisolated static func == (a: Self, b: Self) -> Bool { a.text == b.text }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ForEach(Array(Self.blocks(in: text).enumerated()), id: \.offset) { _, block in
+            ForEach(Array(Self.cachedBlocks(in: text).enumerated()), id: \.offset) { _, block in
                 switch block {
                 case .code(let code, let language):
                     CodeBlock(text: code, language: language)
@@ -31,8 +33,40 @@ struct MarkdownText: View {
         Text(Self.attributed(text, theme: theme))
     }
 
+    /// Parsed blocks and inline text, kept so a reply is parsed once rather than every time
+    /// the transcript is drawn. A reply being streamed changes with each batch, so only it is
+    /// parsed again.
+    @MainActor private static let blockCache: NSCache<NSString, BlocksBox> = {
+        let cache = NSCache<NSString, BlocksBox>()
+        cache.countLimit = 400
+        return cache
+    }()
+    @MainActor private static let inlineCache: NSCache<NSString, InlineBox> = {
+        let cache = NSCache<NSString, InlineBox>()
+        cache.countLimit = 2000
+        return cache
+    }()
+    final class BlocksBox { let blocks: [Block]; init(_ blocks: [Block]) { self.blocks = blocks } }
+    final class InlineBox { let text: AttributedString; init(_ text: AttributedString) { self.text = text } }
+
+    @MainActor static func cachedBlocks(in text: String) -> [Block] {
+        let key = text as NSString
+        if let box = blockCache.object(forKey: key) { return box.blocks }
+        let blocks = blocks(in: text)
+        blockCache.setObject(BlocksBox(blocks), forKey: key)
+        return blocks
+    }
+
     /// Inline markdown (bold, italics, links, `code`) with code in the theme's accent.
-    static func attributed(_ text: String, theme: Theme, codeSize: CGFloat = 11.5) -> AttributedString {
+    @MainActor static func attributed(_ text: String, theme: Theme, codeSize: CGFloat = 11.5) -> AttributedString {
+        let key = "\(theme.id.rawValue)|\(codeSize)|\(text)" as NSString
+        if let box = inlineCache.object(forKey: key) { return box.text }
+        let parsed = parse(text, theme: theme, codeSize: codeSize)
+        inlineCache.setObject(InlineBox(parsed), forKey: key)
+        return parsed
+    }
+
+    private static func parse(_ text: String, theme: Theme, codeSize: CGFloat) -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         var attributed = (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
         for run in attributed.runs where run.inlinePresentationIntent?.contains(.code) == true {
