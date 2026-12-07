@@ -131,6 +131,14 @@ struct DanteCommands: Commands {
             Button("Mark File as Reviewed") { session?.toggleReviewedActiveFile() }
                 .shortcut("markReviewed")
                 .disabled(session?.git.isRepository != true || session?.workspace?.activeDocument == nil)
+            Button("Review My Changes") {
+                session?.area = .agentreview
+                session?.startReview(.uncommitted)
+            }
+            .shortcut("reviewChanges")
+            .disabled(session?.git.isRepository != true || session?.agentReview.running != nil)
+            Button("Agent Review") { session?.area = .agentreview }
+                .disabled(session?.git.isRepository != true)
             Button("Review") { session?.area = .review }
                 .disabled(session?.git.isRepository != true)
         }

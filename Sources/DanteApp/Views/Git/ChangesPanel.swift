@@ -163,7 +163,20 @@ struct ChangesPanel: View {
                 .disabled(!git.canCommit)
                 .help("Commit and push")
                 .accessibilityLabel("Commit and push")
+                Button {
+                    session.area = .agentreview
+                    session.startReview(.uncommitted)
+                } label: {
+                    Group {
+                        if session.agentReview.running != nil { ProgressView().controlSize(.mini) } else { Image(systemName: "text.bubble") }
+                    }
+                }
+                .buttonStyle(DanteButtonStyle())
+                .disabled(status.changes.isEmpty || session.agentReview.running != nil || session.reviewEngine == nil)
+                .help(session.reviewEngine.map { "\($0.title) reviews these changes before you commit\(Shortcuts.shared.binding("reviewChanges").map { " (\($0.display))" } ?? "")" } ?? "Install Claude Code or Codex to have changes reviewed")
+                .accessibilityLabel("Review changes")
             }
+            ReviewLine(session: session)
             HStack(spacing: 8) {
                 Toggle("Amend last commit", isOn: Bindable(git).amend)
                     .toggleStyle(.checkbox)
@@ -372,5 +385,34 @@ struct CommitWarning: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(theme.amber.color.opacity(0.12)))
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Under the commit buttons: how the last review of the uncommitted changes went.
+private struct ReviewLine: View {
+    @Environment(\.theme) private var theme
+    let session: Session
+
+    var body: some View {
+        let model = session.agentReview
+        if let result = model.results[.uncommitted] {
+            Button {
+                model.scope = .uncommitted
+                session.area = .agentreview
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: result.open.contains { $0.severity == .blocker } ? "exclamationmark.octagon.fill" : result.open.isEmpty ? "checkmark.seal.fill" : "text.bubble.fill")
+                        .foregroundStyle(result.open.contains { $0.severity == .blocker } ? theme.red.color : result.open.isEmpty ? theme.green.color : theme.amber.color)
+                    Text("\(result.reviewer): \(result.tally ?? "nothing open")\(model.isStale(.uncommitted) ? " · changed since" : "")")
+                        .foregroundStyle(theme.text2.color)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .font(.dante(size: 11))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Open the review")
+        }
     }
 }

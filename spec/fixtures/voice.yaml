@@ -19,6 +19,8 @@ cases:
     navigate: report
   - say: show me the code review
     navigate: review
+  - say: open agent review
+    navigate: agentreview
   - say: show me the load testing
     navigate: bliksem
   - say: open bliksem

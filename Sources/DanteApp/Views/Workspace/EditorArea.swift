@@ -95,7 +95,7 @@ struct EditorArea: View {
             document: document,
             theme: theme,
             fontSize: themeStore.editorFontSize,
-            diagnostics: session.languages?.diagnostics(for: document) ?? [],
+            diagnostics: (session.languages?.diagnostics(for: document) ?? []) + session.reviewDiagnostics(for: document),
             canJump: session.languages?.existingClient(for: document.language) != nil,
             root: workspace.git.root,
             gitRevision: session.gitRevision,

@@ -136,11 +136,14 @@ public enum CodeReview {
         public var required: Int
         public var include: [String]
         public var exclude: [String]
+        /// `review: instructions:`, what the agent reviewer should keep in mind (text or a list).
+        public var instructions: String?
 
-        public init(required: Int = 1, include: [String] = [], exclude: [String] = []) {
+        public init(required: Int = 1, include: [String] = [], exclude: [String] = [], instructions: String? = nil) {
             self.required = max(1, required)
             self.include = include
             self.exclude = exclude
+            self.instructions = instructions
         }
 
         public static func parse(projectYAML yaml: String) -> Policy {
@@ -150,7 +153,9 @@ public enum CodeReview {
                 (review[key] as? [String]) ?? (review[key] as? String).map { [$0] } ?? []
             }
             let required = (review["required"] as? Int) ?? (review["reviewers"] as? Int) ?? Int(review["required"] as? String ?? "") ?? 1
-            return Policy(required: required, include: list("include"), exclude: list("exclude"))
+            let notes = list("instructions").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+            let instructions = notes.count > 1 ? notes.map { "- " + $0 }.joined(separator: "\n") : notes.first
+            return Policy(required: required, include: list("include"), exclude: list("exclude"), instructions: instructions)
         }
 
         public static func load(projectRoot: URL) -> Policy {
