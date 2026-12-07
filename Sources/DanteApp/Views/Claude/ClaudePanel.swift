@@ -17,12 +17,8 @@ struct ClaudePanel: View {
             }
             ContextChips(session: session, workspace: workspace)
             Rectangle().fill(theme.line.color).frame(height: 1)
-            if claude.engine == .claude, claude.executable == nil, claude.remote == nil {
-                providerUnavailable("Claude Code isn’t installed. Claude chat, code edits and Claude jobs are unavailable. Install Claude Code and reopen Dante.")
-            } else if claude.engine == .codex, Session.codexPath == nil || claude.remote != nil {
-                providerUnavailable(claude.remote != nil
-                    ? "Codex runs on this Mac only. This remote project can’t use Codex; switch to Claude on the remote host."
-                    : "Codex isn’t installed. ChatGPT powered coding and review are unavailable; install the Codex CLI or ChatGPT app.")
+            if !claude.engineAvailable, !claude.items.isEmpty {
+                providerUnavailable("\(claude.engine == .claude ? "Claude Code" : "Codex") isn’t on this Mac. Clear the conversation to see how to install it\(otherAvailable ? ", or switch to \(claude.engine.partner.title) above" : "").")
             }
             if let id = session.shownJob, let job = session.jobs.record(id) {
                 JobBanner(session: session, job: job)
@@ -40,6 +36,10 @@ struct ClaudePanel: View {
         .background(theme.panel.color)
         .modifier(AcceptsAttachments(session: session))
         .animation(.snappy(duration: 0.3), value: session.jobs.open.isEmpty && session.jobs.starting == nil)
+    }
+
+    private var otherAvailable: Bool {
+        claude.engine == .claude ? Session.codexPath != nil && claude.remote == nil : claude.executable != nil || claude.remote != nil
     }
 
     private func providerUnavailable(_ message: String) -> some View {
@@ -577,9 +577,8 @@ private struct EmptyConversation: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            if case .unavailable(let reason) = claude.state {
-                Image(systemName: "exclamationmark.triangle").font(.dante(size: 20)).foregroundStyle(theme.amber.color)
-                Text(reason).font(.dante(size: 12)).foregroundStyle(theme.text2.color).multilineTextAlignment(.center)
+            if case .unavailable = claude.state {
+                AgentSetupGuide(session: session, claude: claude)
             } else {
                 VStack(spacing: 6) {
                     ForEach(suggestions, id: \.self) { suggestion in
@@ -600,6 +599,93 @@ private struct EmptyConversation: View {
             }
         }
         return list
+    }
+}
+
+/// When the agent in charge isn't on this Mac: what it is, how to install it (typed into the
+/// terminal, never run), and the other agent when that one is here.
+private struct AgentSetupGuide: View {
+    @Environment(\.theme) private var theme
+    let session: Session
+    let claude: ClaudeSession
+
+    private var engine: AgentEngine { claude.engine }
+    private var remoteCodex: Bool { engine == .codex && claude.remote != nil }
+    private var partnerHere: Bool {
+        engine == .claude ? Session.codexPath != nil && claude.remote == nil : claude.executable != nil || claude.remote != nil
+    }
+    private var command: String {
+        engine == .claude ? "curl -fsSL https://claude.ai/install.sh | bash" : "npm install -g @openai/codex"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                AgentIcon(engine: engine, size: 22, isWorking: false).frame(width: 26, height: 26)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(remoteCodex ? "Codex works on this Mac only" : "Set up \(engine == .claude ? "Claude Code" : "Codex")")
+                        .font(.dante(size: 14, weight: .semibold)).foregroundStyle(theme.text.color)
+                    Text(remoteCodex ? "This project lives on another host, where Claude runs instead."
+                         : engine == .claude ? "Claude Code is the agent that reads, writes and runs code here. You sign in with your Claude plan."
+                         : "Codex is OpenAI’s coding agent. You sign in with your ChatGPT plan.")
+                        .font(.dante(size: 11.5)).foregroundStyle(theme.text2.color)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if !remoteCodex {
+                VStack(alignment: .leading, spacing: 8) {
+                    step(1, "Install it. The button types the command into the terminal below; press Return there to run it.")
+                    Text(command)
+                        .font(.dante(size: 11, design: .monospaced)).foregroundStyle(theme.text.color)
+                        .textSelection(.enabled)
+                        .padding(.horizontal, 8).padding(.vertical, 6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(theme.card.color))
+                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(theme.line.color))
+                    if engine == .codex {
+                        Text("Needs Node.js. The ChatGPT app for Mac includes Codex too, and Dante finds it there.")
+                            .font(.dante(size: 11)).foregroundStyle(theme.text3.color)
+                    }
+                    step(2, engine == .claude ? "Sign in: type claude in the terminal and follow the steps in your browser."
+                                              : "Sign in: type codex in the terminal and choose Sign in with ChatGPT.")
+                    step(3, "Quit and reopen Dante, so it finds the new agent.")
+                }
+                HStack(spacing: 8) {
+                    Button("Type the install command") { session.typeInTerminal(command) }
+                        .buttonStyle(.borderedProminent)
+                    Button("Copy") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(command, forType: .string)
+                    }
+                }
+                .controlSize(.small)
+            }
+            if partnerHere {
+                Divider()
+                HStack(spacing: 8) {
+                    Text("\(engine.partner.title) is already on this Mac.")
+                        .font(.dante(size: 11.5)).foregroundStyle(theme.text2.color)
+                    Spacer(minLength: 4)
+                    Button("Use \(engine.partner.title)") {
+                        if engine.partner == .claude { claude.keepClaude() }
+                        claude.engine = engine.partner
+                        Preferences.shared.agentEngine = engine.partner
+                        session.applyClaudePreferences()
+                    }
+                    .controlSize(.small)
+                }
+            }
+        }
+        .frame(maxWidth: 360)
+    }
+
+    private func step(_ number: Int, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text("\(number)").font(.dante(size: 11, weight: .semibold)).foregroundStyle(theme.accent.color)
+                .frame(width: 14, alignment: .trailing)
+            Text(text).font(.dante(size: 11.5)).foregroundStyle(theme.text2.color)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 

@@ -208,12 +208,12 @@ public final class ClaudeSession {
     public let executable: String?
     /// Who runs the conversation. A change takes effect on the next message, and the new agent
     /// gets a summary of the conversation so far.
-    public var engine: AgentEngine = .claude
+    public var engine: AgentEngine = .claude { didSet { refreshAvailability() } }
     private var startedEngine: AgentEngine = .claude
     /// The engine of the conversation's last turn, to spot a hand-over.
     private var lastTurnEngine: AgentEngine?
     /// The Codex CLI; nil when it isn't installed.
-    public var codexExecutable: String?
+    public var codexExecutable: String? { didSet { refreshAvailability() } }
     /// The Codex model and reasoning effort; nil leaves them to Codex.
     public var codexModel: String?
     public var codexEffort: String?
@@ -401,8 +401,19 @@ public final class ClaudeSession {
         self.remote = RemoteRegistry.project(containing: root)?.project
         self.systemPrompt = systemPrompt
         self.rules = rules
-        if executable == nil, remote == nil {
-            state = .unavailable("Claude Code isn’t installed. Install it from claude.com/claude-code, then reopen the project.")
+        refreshAvailability()
+    }
+
+    /// Unavailable only while the agent in charge can't run here: with Codex leading, a Mac
+    /// without Claude Code still has a working panel.
+    private func refreshAvailability() {
+        if engineAvailable {
+            if case .unavailable = state { state = .idle }
+        } else if state == .idle || { if case .unavailable = state { true } else { false } }() {
+            state = .unavailable(engine == .claude
+                ? "Claude Code isn’t installed. Install it from claude.com/claude-code, then reopen the project."
+                : remote != nil ? "Codex runs on this Mac only; switch to Claude for remote projects."
+                : "Codex isn’t installed. Install the Codex CLI or the ChatGPT app, then reopen the project.")
         }
     }
 
@@ -819,7 +830,8 @@ public final class ClaudeSession {
         codexThread = nil
         lastTurnEngine = nil
         handover = nil
-        if executable != nil || codexExecutable != nil { state = .idle }
+        state = .idle
+        refreshAvailability()
         cancelContinue()
         continueAttempts = 0
         onReset()

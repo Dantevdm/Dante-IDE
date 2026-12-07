@@ -37,6 +37,7 @@ Code is the editor: the file explorer, search, problems and the debugger beside 
 - No file open: the editor shows the shortcuts to start.
 - A file changed on disk with unsaved edits: a conflict banner offers to keep yours or reload.
 - Merge or rebase in progress: Changes shows Continue and Abort.
+- The agent in charge isn't installed: the panel shows how to set it up (what it is, the install command with Type the install command and Copy, signing in, reopening Dante) and Use Codex or Use Claude when the other agent is here. Only the agent in charge matters: with Codex leading, a Mac without Claude Code has a working panel.
 - Split: the focused pane's tab has the accent bar, the other pane's tab a fainter one; Split Right is greyed out on the tab already on the right.
 
 ## Edge cases
