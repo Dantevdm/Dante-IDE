@@ -317,6 +317,7 @@ final class Session {
     var cursor = CursorPosition()
     var isCloning = false
     var showsOpenRemote = false
+    var isCreatingProject = false
     var errorMessage: String?
 
     init(recents: RecentProjects) {
@@ -349,20 +350,9 @@ final class Session {
         Opener.handle(OpenRequest(items: [.init(path: url.path)], key: JobRequest.localKey()).url, from: self, openWindow: openWindow)
     }
 
+    /// Opens the New Project wizard (`NewProjectSheet`).
     func newProject() {
-        let panel = NSSavePanel()
-        panel.title = "New Project"
-        panel.prompt = "Create"
-        panel.nameFieldLabel = "Project name:"
-        panel.nameFieldStringValue = "new-project"
-        panel.canCreateDirectories = true
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-            openProject(url)
-        } catch {
-            errorMessage = error.localizedDescription
-        }
+        isCreatingProject = true
     }
 
     func open(folder url: URL) {

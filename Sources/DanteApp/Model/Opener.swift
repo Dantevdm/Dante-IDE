@@ -23,6 +23,17 @@ enum Opener {
         pendingJobs.removeValue(forKey: resolved(folder)) ?? []
     }
 
+    /// A new project's first message to its agent, waiting for the project's window, by folder.
+    private static var pendingStarts: [String: Session.ProjectStart] = [:]
+
+    static func queue(_ start: Session.ProjectStart, for folder: String) {
+        pendingStarts[resolved(folder)] = start
+    }
+
+    static func takeStart(for folder: String) -> Session.ProjectStart? {
+        pendingStarts.removeValue(forKey: resolved(folder))
+    }
+
     /// SwiftUI's window opener, kept from the first window so a session can open a project
     /// in a window of its own (`Session.openProject`).
     static var openWindow: OpenWindowAction?
@@ -124,6 +135,7 @@ extension Session {
             let url = URL(filePath: file.path)
             if let line = file.line { open(file: url, line: line) } else { open(file: url) }
         }
+        if let start = Opener.takeStart(for: target.folder) { begin(start) }
         for job in Opener.takeJobs(for: target.folder) {
             var type: JobType?
             if let kind = job.kind {

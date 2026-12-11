@@ -178,6 +178,10 @@ struct RootView: View {
             CloneSheet(session: session)
                 .environment(\.theme, theme)
         }
+        .sheet(isPresented: $session.isCreatingProject) {
+            NewProjectSheet(session: session)
+                .environment(\.theme, theme)
+        }
         .sheet(isPresented: $session.showsOpenRemote) {
             RemoteSheet(session: session)
                 .environment(\.theme, theme)
