@@ -70,7 +70,10 @@ extension Session {
 
     /// Asks a model for a palette from the person's words (a local model first, then Claude).
     func paletteFromDescription(_ description: String, name: String) async -> (palette: NewProject.Palette, display: NewProject.Font?, body: NewProject.Font?, radius: Int?)? {
-        let root = FileManager.default.temporaryDirectory
+        // A scratch folder named after the project, so the ledger files the job under it.
+        let slug = { var p = NewProject(parent: URL(filePath: "/")); p.name = name; return p.slug }()
+        let root = FileManager.default.temporaryDirectory.appending(path: slug.isEmpty ? "new-project" : slug)
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         guard let reply = try? await QuickModel.text(NewProject.palettePrompt(for: description, name: name.isEmpty ? "the app" : name),
                                                     system: "You are a product designer. Reply with JSON only.",
                                                     kind: .writing, in: root, local: Preferences.shared.delegatesToLocalModels) else { return nil }

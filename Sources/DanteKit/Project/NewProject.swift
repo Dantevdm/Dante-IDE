@@ -242,6 +242,27 @@ public struct NewProject: Equatable, Sendable {
             [("background", background), ("surface", surface), ("text", text), ("muted", muted), ("accent", accent), ("accent2", accent2)]
         }
 
+        /// The same palette with text, muted text and the accent nudged just far enough to
+        /// read: models often make muted text too faint.
+        public func readable() -> Palette {
+            var palette = self
+            let ink = isDark ? "#ffffff" : "#000000"
+            func nudged(_ color: String, on ground: String, to ratio: Double) -> String {
+                guard NewProject.contrast(color, ground) < ratio else { return color }
+                for step in stride(from: 0.1, through: 1.0, by: 0.1) {
+                    let candidate = NewProject.mix(ink, into: color, amount: step)
+                    if NewProject.contrast(candidate, ground) >= ratio { return candidate }
+                }
+                return ink
+            }
+            palette.text = nudged(text, on: background, to: 7)
+            palette.muted = nudged(muted, on: background, to: 4.5)
+            if NewProject.contrast(palette.onAccent, accent) < 3 {
+                palette.accent = nudged(accent, on: palette.onAccent, to: 3.5)
+            }
+            return palette
+        }
+
         /// Problems a person should hear about: text that's hard to read.
         public var warnings: [String] {
             var found: [String] = []
@@ -386,7 +407,7 @@ public struct NewProject: Equatable, Sendable {
         guard let background = color("background"), let text = color("text"), let accent = color("accent") else { return nil }
         let palette = Palette(background: background, surface: color("surface") ?? background, text: text,
                               muted: color("muted") ?? mix(text, into: background, amount: 0.6),
-                              accent: accent, accent2: color("accent2") ?? accent)
+                              accent: accent, accent2: color("accent2") ?? accent).readable()
         func font(_ key: String) -> Font? {
             guard let name = (object[key] as? String)?.lowercased() else { return nil }
             return Font.allCases.first { $0.rawValue.lowercased() == name } ?? Font.allCases.first { name.contains($0.rawValue.lowercased().split(separator: " ")[0]) }
@@ -552,7 +573,7 @@ public struct NewProject: Equatable, Sendable {
                      kind == .appleApp || language == .swift ? "swift" : nil, backend == .go || language == .go ? "go" : nil].compactMap { $0 }
         for item in stack {
             switch item {
-            case "node": lines += ["node_modules/", "dist/", ".next/", ".svelte-kit/", "coverage/"]
+            case "node": lines += ["node_modules/", "dist/", ".next/", ".svelte-kit/", "coverage/", "*.tsbuildinfo"]
             case "python": lines += ["__pycache__/", ".venv/", "*.pyc", ".pytest_cache/"]
             case "jvm": lines += ["target/", "build/", ".gradle/", "*.class"]
             case "dotnet": lines += ["bin/", "obj/"]

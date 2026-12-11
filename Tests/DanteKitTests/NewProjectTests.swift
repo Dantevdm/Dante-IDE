@@ -84,5 +84,10 @@ struct NewProjectTests {
         #expect(bad.warnings.count == 2)
         #expect(bad.onAccent == "#111111")
         #expect(NewProject.hex(red: 1, green: 0.5, blue: 0) == "#ff8000")
+        let fixed = bad.readable()
+        #expect(fixed.warnings.isEmpty && fixed.background == bad.background)
+        // A model's faint muted text comes back readable.
+        let reply = ##"{"background": "#f5f0e6", "text": "#3a3a3a", "muted": "#bfbfbf", "accent": "#d2691e"}"##
+        #expect(NewProject.palette(fromReply: reply)?.palette.warnings.isEmpty == true)
     }
 }
